@@ -35,7 +35,11 @@ int main(int argc, char **argv)
     printf("[+] Alvo: %s\n", sample.path);
     printf("[+] Tamanho: %zu bytes\n", sample.size);
     printf("[+] Tipo: %s\n", file_type_name(sample.type));
-    printf("[!] Entropia ainda não implementada\n");
+    sample.entropy = entropy_shannon(sample.data, sample.size);
+    printf("[+] Entropia: %.2f\n", sample.entropy);
+    if (sample.entropy > 7.2) {
+        printf("[!] Entropia alta: possível packer ou dado comprimido\n");
+    }
 
     loader_free(&sample);
     return 0;

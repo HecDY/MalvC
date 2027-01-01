@@ -25,4 +25,6 @@ int loader_load(const char *path, sample_t *sample);
 void loader_free(sample_t *sample);
 const char *file_type_name(file_type_t type);
 
+double entropy_shannon(const uint8_t *data, size_t size);
+
 #endif
