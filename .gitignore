@@ -1,0 +1,4 @@
+/malvc
+*.o
+samples/*
+!samples/.gitkeep
