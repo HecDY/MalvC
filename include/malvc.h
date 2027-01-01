@@ -53,4 +53,12 @@ int elf_parse(const sample_t *sample, elf_info_t *info);
 const char *elf_type_name(uint16_t type);
 const char *elf_machine_name(uint16_t machine);
 
+typedef struct {
+    size_t total;
+    size_t suspicious;
+} elf_sections_result_t;
+
+int elf_sections_scan(const sample_t *sample, const elf_info_t *elf,
+                      elf_sections_result_t *result);
+
 #endif

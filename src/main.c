@@ -15,6 +15,7 @@ int main(int argc, char **argv)
     sample_t sample;
     strings_result_t strings;
     elf_info_t elf;
+    elf_sections_result_t sections;
 
     printf("[*] MalvC v%s\n", MALVC_VERSION);
 
@@ -59,6 +60,13 @@ int main(int argc, char **argv)
                    elf.phnum, elf.phoff);
             printf("[+] Section headers: %u em offset %" PRIu64 "\n",
                    elf.shnum, elf.shoff);
+
+            if (elf_sections_scan(&sample, &elf, &sections) != 0) {
+                printf("[!] Tabela de seções inválida ou ausente\n");
+            } else {
+                printf("[+] Seções analisadas: %zu, suspeitas: %zu\n",
+                       sections.total, sections.suspicious);
+            }
         }
     }
 
