@@ -51,6 +51,8 @@ int main(int argc, char **argv)
     int sections_ok = 0;
     pe_info_t pe;
     int pe_ok = 0;
+    pe_sections_result_t pe_sections;
+    int pe_sections_ok = 0;
     heuristics_result_t heuristics;
 
     if (sample.type == FILE_TYPE_ELF) {
@@ -112,6 +114,25 @@ int main(int argc, char **argv)
                    pe.num_data_directories);
             printf("[+] Tabela de seções em offset %zu\n",
                    pe.section_table_offset);
+
+            if (pe_sections_scan(&sample, &pe, &pe_sections) != 0) {
+                printf("[!] Tabela de seções PE inválida ou ausente\n");
+            } else {
+                pe_sections_ok = 1;
+                printf("[+] Seções analisadas: %zu, suspeitas: %zu\n",
+                       pe_sections.total, pe_sections.suspicious);
+                if (pe_sections.known_packer_sections > 0) {
+                    printf("[!] Seções com nome de packer conhecido: %zu\n",
+                           pe_sections.known_packer_sections);
+                }
+                if (pe_sections.entry_in_writable) {
+                    printf("[!] Entry point em seção gravável\n");
+                }
+                if (pe.entry_rva != 0 &&
+                    !pe_sections.entry_in_executable) {
+                    printf("[!] Entry point fora de seção executável\n");
+                }
+            }
         }
     }
 

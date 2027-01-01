@@ -103,4 +103,16 @@ int pe_parse(const sample_t *sample, pe_info_t *info);
 const char *pe_machine_name(uint16_t machine);
 const char *pe_subsystem_name(uint16_t subsystem);
 
+typedef struct {
+    size_t total;
+    size_t suspicious;
+    size_t known_packer_sections;
+    int has_rwx;
+    int entry_in_writable;
+    int entry_in_executable;
+} pe_sections_result_t;
+
+int pe_sections_scan(const sample_t *sample, const pe_info_t *pe,
+                     pe_sections_result_t *result);
+
 #endif
