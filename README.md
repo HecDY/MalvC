@@ -1,8 +1,8 @@
 <div align="center">
 
-[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=18&duration=2600&pause=900&color=FF003C&center=true&vCenter=true&width=720&lines=detector+estatico+de+packers;ELF+%2B+PE+%2B+imports;sinal+por+sinal%2C+score+explicado)](https://git.io/typing-svg)
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=18&duration=2600&pause=900&color=FF003C&center=true&vCenter=true&width=720&lines=detector+estatico+de+packers;ELF+%2B+PE+%2B+TLS+%2B+overlay;sinal+por+sinal%2C+score+explicado)](https://git.io/typing-svg)
 
-![versão](https://img.shields.io/badge/versão-0.4.0--dev-FF003C?style=flat-square)
+![versão](https://img.shields.io/badge/versão-0.4.0-FF003C?style=flat-square)
 ![linguagem](https://img.shields.io/badge/linguagem-C11-0A0C0E?style=flat-square)
 ![plataforma](https://img.shields.io/badge/plataforma-Linux-0A0C0E?style=flat-square)
 ![status](https://img.shields.io/badge/status-em%20desenvolvimento-FFB000?style=flat-square)
@@ -13,7 +13,7 @@
 
 Detector estático, escrito em C11, para identificar sinais de packer e comportamentos suspeitos em binários **ELF** e **PE**.
 
-O MalvC não executa o alvo. Ele mapeia o arquivo em memória, interpreta manualmente os cabeçalhos, mede entropia, procura strings suspeitas, analisa seções, segmentos e imports, transformando cada sinal em pontos de um score de 0 a 100.
+O MalvC não executa o alvo. Ele mapeia o arquivo em memória, interpreta manualmente os cabeçalhos, mede entropia, procura strings suspeitas, analisa seções, segmentos, imports, TLS e overlay, transformando cada sinal em pontos de um score de 0 a 100.
 
 Nada de caixa-preta: cada ponto vem acompanhado do motivo.
 
@@ -35,13 +35,13 @@ Nada de caixa-preta: cada ponto vem acompanhado do motivo.
 | PE: cabeçalho e seções | pronto |
 | PE: imports e resolução dinâmica | pronto |
 | Score com motivos | pronto |
-| PE: TLS callbacks | roadmap v0.4 |
-| PE: overlay | roadmap v0.4 |
+| PE: TLS callbacks | pronto |
+| PE: overlay | pronto |
 | Scan de processos via `/proc` | roadmap v0.5 |
 | Saída JSON e scan recursivo | roadmap |
 
-- **Versão atual:** `v0.4.0-dev`
-- **Última release fechada:** `v0.3.0`
+- **Versão atual:** `v0.4.0`
+- **Última release fechada:** `v0.4.0`
 
 ## O que ele detecta
 
@@ -82,6 +82,9 @@ Nada de caixa-preta: cada ponto vem acompanhado do motivo.
   - `GetProcAddress`
 - Resolução dinâmica de API.
 - Tabela de imports inválida ou ausência de imports.
+- Callbacks TLS, que executam antes do entry point.
+- Overlay: dado depois da última seção, com tamanho, proporção, entropia e magic embutida.
+- Tabela de certificado inválida ou dado depois do certificado.
 
 ## Build
 
@@ -113,7 +116,7 @@ Warnings são tratados como possíveis bugs até prova em contrário.
 ### Exemplo de análise
 
 ```text
-[*] MalvC v0.4.0-dev
+[*] MalvC v0.4.0
 [+] Alvo: samples/hello_upx.exe
 [+] Tamanho: 2048 bytes
 [+] Tipo: PE/DOS
@@ -169,6 +172,11 @@ Eles são gerados localmente a partir dos arquivos em `tests/`.
 | `samples/hello` | ELF limpo | 0 | limpo |
 | `samples/hello_upx` | ELF com UPX | 79 | provável packer |
 | `samples/hello.exe` | PE limpo | 0 | limpo |
+| `samples/hello_tls.exe` | PE com callback TLS | 15 | limpo |
+| `samples/hello_overlay_text.exe` | PE com overlay de texto | 10 | limpo |
+| `samples/hello_overlay_zip.exe` | PE com ZIP no overlay | 25 | sinal fraco |
+| `samples/hello_overlay_mz.exe` | PE com outro PE no overlay | 40 | suspeito |
+| `samples/hello_overlay_random.exe` | PE com overlay aleatório grande | 35 | sinal fraco |
 | `samples/hello_upx.exe` | PE com UPX | 100 | provável packer |
 | `/bin/ls` | ELF do sistema | 10 | limpo |
 
@@ -212,6 +220,31 @@ lld-link /subsystem:console \
 cp samples/hello.exe samples/hello_upx.exe
 
 upx samples/hello_upx.exe
+
+clang --target=x86_64-pc-windows-msvc \
+    -O2 -c tests/hello_tls.c \
+    -o /tmp/hello_tls.o
+
+lld-link /subsystem:console \
+    /entry:mainCRTStartup \
+    /include:_tls_used \
+    /out:samples/hello_tls.exe \
+    /tmp/hello_tls.o \
+    /tmp/libkernel32.a
+
+cp samples/hello.exe samples/hello_overlay_text.exe
+for i in $(seq 1 8); do
+    printf '[config]\nservidor=exemplo.local\nporta=8080\n' \
+        >> samples/hello_overlay_text.exe
+done
+
+python3 -c "import zipfile; z = zipfile.ZipFile('/tmp/overlay.zip', 'w', zipfile.ZIP_DEFLATED); z.writestr('payload.txt', 'ola do overlay\n' * 64); z.close()"
+cat samples/hello.exe /tmp/overlay.zip > samples/hello_overlay_zip.exe
+cat samples/hello.exe samples/hello.exe > samples/hello_overlay_mz.exe
+
+cp samples/hello.exe samples/hello_overlay_random.exe
+dd if=/dev/urandom bs=4096 count=1 status=none \
+    >> samples/hello_overlay_random.exe
 ```
 
 ## Como o score funciona
@@ -241,6 +274,15 @@ upx samples/hello_upx.exe
 | Resolução dinâmica de API | +10 |
 | Nenhum import PE | +10 |
 | Import por ordinal | +5 |
+| Callback TLS antes do entry point | +15 |
+| Callback TLS fora da imagem | +10 |
+| Diretório TLS inválido | +15 |
+| Overlay presente | +10 |
+| Overlay com 25% ou mais do arquivo | +10 |
+| Overlay com 50% ou mais do arquivo | +15 |
+| Entropia do overlay acima de 7.2 | +10 |
+| Magic embutida no overlay | +15 |
+| Certificado inválido ou dado depois dele | +10 |
 | Strings suspeitas | +2 cada, teto +10 |
 
 O score é heurístico, não uma sentença.
@@ -261,14 +303,15 @@ MalvC/
 │   ├── entropy.c      entropia de Shannon
 │   ├── strings.c      scanner de strings suspeitas
 │   ├── elf.c          cabeçalho, seções e segmentos ELF
-│   ├── pe.c           cabeçalho, seções, diretórios e imports PE
+│   ├── pe.c           cabeçalho, seções, imports, TLS e overlay PE
 │   ├── heuristics.c   score, pesos e veredito
 │   ├── proc.c         reservado: scan de processos
 │   └── report.c       reservado: relatórios e JSON
 ├── samples/           binários gerados localmente
 └── tests/
     ├── hello.c        fonte do sample ELF
-    └── hello_pe.c     fonte do sample PE sem CRT
+    ├── hello_pe.c     fonte do sample PE sem CRT
+    └── hello_tls.c    fonte do sample PE com callback TLS
 ```
 
 Cada parser valida os limites antes de ler:
@@ -285,9 +328,9 @@ Um arquivo hostil não deve conseguir provocar leitura fora do mapa de memória 
 
 ### v0.4 — PE Deep Analysis
 
-- [ ] TLS callbacks.
-- [ ] Análise de overlay.
-- [ ] Melhorias na análise estrutural PE.
+- [x] TLS callbacks.
+- [x] Análise de overlay.
+- [x] Melhorias na análise estrutural PE.
 
 ### v0.5 — Process Inspection
 
