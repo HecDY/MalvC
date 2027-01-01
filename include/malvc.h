@@ -78,6 +78,11 @@ typedef struct {
 } heuristics_result_t;
 
 typedef struct {
+    uint32_t rva;
+    uint32_t size;
+} pe_data_directory_t;
+
+typedef struct {
     int is_64;
     uint16_t machine;
     uint16_t num_sections;
@@ -90,6 +95,7 @@ typedef struct {
     uint32_t size_of_image;
     uint32_t size_of_headers;
     uint32_t num_data_directories;
+    pe_data_directory_t data_directories[16];
     size_t section_table_offset;
 } pe_info_t;
 
@@ -108,6 +114,18 @@ typedef struct {
 
 int pe_sections_scan(const sample_t *sample, const pe_info_t *pe,
                      pe_sections_result_t *result);
+
+typedef struct {
+    size_t dlls;
+    size_t total;
+    size_t suspicious;
+    size_t ordinal_imports;
+    int has_imports;
+    int dynamic_resolution;
+} pe_imports_result_t;
+
+int pe_imports_scan(const sample_t *sample, const pe_info_t *pe,
+                    pe_imports_result_t *result);
 
 int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_segments_result_t *segments,

@@ -53,6 +53,8 @@ int main(int argc, char **argv)
     int pe_ok = 0;
     pe_sections_result_t pe_sections;
     int pe_sections_ok = 0;
+    pe_imports_result_t pe_imports;
+    int pe_imports_ok = 0;
     heuristics_result_t heuristics;
 
     if (sample.type == FILE_TYPE_ELF) {
@@ -131,6 +133,24 @@ int main(int argc, char **argv)
                 if (pe.entry_rva != 0 &&
                     !pe_sections.entry_in_executable) {
                     printf("[!] Entry point fora de seção executável\n");
+                }
+            }
+
+            if (pe_imports_scan(&sample, &pe, &pe_imports) != 0) {
+                printf("[!] Tabela de imports PE inválida\n");
+            } else {
+                pe_imports_ok = 1;
+                if (!pe_imports.has_imports) {
+                    printf("[!] Nenhum import PE\n");
+                } else {
+                    printf("[+] Imports analisados: %zu DLL(s), "
+                           "%zu função(ões), %zu suspeita(s)\n",
+                           pe_imports.dlls, pe_imports.total,
+                           pe_imports.suspicious);
+                }
+                if (pe_imports.dynamic_resolution) {
+                    printf("[!] Resolução dinâmica de API "
+                           "(LoadLibrary + GetProcAddress)\n");
                 }
             }
         }

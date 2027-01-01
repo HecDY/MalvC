@@ -29,6 +29,8 @@ int pe_parse(const sample_t *sample, pe_info_t *info)
     size_t optional_offset;
     uint16_t optional_header_size;
     uint16_t magic;
+    size_t directories_offset;
+    size_t i;
 
     if (sample == NULL || info == NULL || sample->data == NULL ||
         sample->size < 64) {
@@ -72,6 +74,7 @@ int pe_parse(const sample_t *sample, pe_info_t *info)
         info->image_base = read_u64(sample->data + optional_offset + 24);
         info->num_data_directories =
             read_u32(sample->data + optional_offset + 108);
+          directories_offset = optional_offset + 112;
     } else if (magic == 0x10b) {
         if (optional_header_size < 96) {
             return -1;
@@ -80,6 +83,7 @@ int pe_parse(const sample_t *sample, pe_info_t *info)
         info->image_base = read_u32(sample->data + optional_offset + 28);
         info->num_data_directories =
             read_u32(sample->data + optional_offset + 92);
+          directories_offset = optional_offset + 96;
     } else {
         return -1;
     }
@@ -95,6 +99,19 @@ int pe_parse(const sample_t *sample, pe_info_t *info)
     info->dll_characteristics =
         read_u16(sample->data + optional_offset + 70);
     info->section_table_offset = optional_offset + optional_header_size;
+
+    for (i = 0; i < 16 && i < info->num_data_directories; i++) {
+        size_t offset = directories_offset + i * 8;
+
+        if (offset + 8 > optional_offset + optional_header_size ||
+            offset + 8 > sample->size) {
+            break;
+        }
+        info->data_directories[i].rva =
+            read_u32(sample->data + offset);
+        info->data_directories[i].size =
+            read_u32(sample->data + offset + 4);
+    }
 
     return 0;
 }
@@ -305,5 +322,262 @@ int pe_sections_scan(const sample_t *sample, const pe_info_t *pe,
         }
     }
 
+    return 0;
+}
+
+static int rva_to_offset(const sample_t *sample, const pe_info_t *pe,
+                         uint32_t rva, size_t *offset)
+{
+    size_t i;
+
+    if (sample == NULL || pe == NULL || offset == NULL ||
+        sample->data == NULL) {
+        return -1;
+    }
+
+    if (rva < pe->size_of_headers) {
+        if (rva >= sample->size) {
+            return -1;
+        }
+        *offset = rva;
+        return 0;
+    }
+
+    if (pe->num_sections == 0 || pe->num_sections > 96 ||
+        pe->section_table_offset > sample->size ||
+        pe->num_sections >
+            (sample->size - pe->section_table_offset) / 40) {
+        return -1;
+    }
+
+    for (i = 0; i < pe->num_sections; i++) {
+        pe_section_t section;
+        uint32_t span;
+        uint32_t delta;
+
+        parse_section(sample, pe, i, &section);
+        span = section.virtual_size > section.raw_size
+                   ? section.virtual_size
+                   : section.raw_size;
+
+        if (rva >= section.virtual_address &&
+            rva - section.virtual_address < span) {
+            delta = rva - section.virtual_address;
+            if (delta >= section.raw_size ||
+                section.raw_offset > sample->size ||
+                delta > sample->size - section.raw_offset) {
+                return -1;
+            }
+            *offset = section.raw_offset + delta;
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
+static int read_c_string(const sample_t *sample, size_t offset,
+                         const char **out, size_t *len)
+{
+    const uint8_t *start;
+    const uint8_t *end;
+
+    if (sample == NULL || out == NULL || len == NULL ||
+        sample->data == NULL || offset >= sample->size) {
+        return -1;
+    }
+
+    start = sample->data + offset;
+    end = memchr(start, '\0', sample->size - offset);
+    if (end == NULL) {
+        return -1;
+    }
+
+    *len = (size_t)(end - start);
+    if (*len == 0 || *len > 512) {
+        return -1;
+    }
+    *out = (const char *)start;
+    return 0;
+}
+
+static int is_suspicious_import(const char *name, size_t len)
+{
+    static const char *const names[] = {
+        "LoadLibraryA", "LoadLibraryW", "LoadLibraryExA",
+        "LoadLibraryExW", "GetProcAddress",
+        "VirtualAlloc", "VirtualAllocEx", "VirtualProtect",
+        "VirtualProtectEx", "WriteProcessMemory",
+        "ReadProcessMemory", "OpenProcess",
+        "CreateRemoteThread", "CreateRemoteThreadEx",
+        "NtCreateThreadEx", "RtlCreateUserThread",
+        "QueueUserAPC", "SetWindowsHookExA", "SetWindowsHookExW",
+        "WinExec", "ShellExecuteA", "ShellExecuteW",
+        "URLDownloadToFileA", "URLDownloadToFileW",
+        "InternetOpenA", "InternetOpenW",
+        "HttpSendRequestA", "HttpSendRequestW",
+        "IsDebuggerPresent", "CheckRemoteDebuggerPresent",
+        "NtQueryInformationProcess", "AdjustTokenPrivileges"
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strlen(names[i]) == len &&
+            memcmp(name, names[i], len) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int pe_imports_scan(const sample_t *sample, const pe_info_t *pe,
+                    pe_imports_result_t *result)
+{
+    uint32_t import_rva;
+    size_t descriptor_offset;
+    size_t descriptor_index;
+    int saw_load_library = 0;
+    int saw_get_proc_address = 0;
+
+    if (sample == NULL || pe == NULL || result == NULL ||
+        sample->data == NULL) {
+        return -1;
+    }
+
+    memset(result, 0, sizeof(*result));
+
+    if (pe->num_data_directories <= 1) {
+        return 0;
+    }
+
+    import_rva = pe->data_directories[1].rva;
+    if (import_rva == 0) {
+        return 0;
+    }
+    if (rva_to_offset(sample, pe, import_rva, &descriptor_offset) != 0) {
+        return -1;
+    }
+
+    printf("[*] Imports PE\n");
+
+    for (descriptor_index = 0; descriptor_index < 256;
+         descriptor_index++) {
+        size_t offset = descriptor_offset + descriptor_index * 20;
+        const uint8_t *descriptor;
+        uint32_t original_first_thunk;
+        uint32_t name_rva;
+        uint32_t first_thunk;
+        uint32_t thunk_rva;
+        size_t name_offset;
+        size_t thunk_offset;
+        size_t function_index;
+        const char *dll_name;
+        size_t dll_len;
+
+        if (offset > sample->size || 20 > sample->size - offset) {
+            return -1;
+        }
+
+        descriptor = sample->data + offset;
+        original_first_thunk = read_u32(descriptor);
+        name_rva = read_u32(descriptor + 12);
+        first_thunk = read_u32(descriptor + 16);
+
+        if (original_first_thunk == 0 && name_rva == 0 &&
+            first_thunk == 0) {
+            break;
+        }
+        if (name_rva == 0 ||
+            rva_to_offset(sample, pe, name_rva, &name_offset) != 0 ||
+            read_c_string(sample, name_offset, &dll_name, &dll_len) != 0) {
+            return -1;
+        }
+
+        thunk_rva = original_first_thunk != 0 ? original_first_thunk
+                                              : first_thunk;
+        if (thunk_rva == 0 ||
+            rva_to_offset(sample, pe, thunk_rva, &thunk_offset) != 0) {
+            return -1;
+        }
+
+        result->dlls++;
+        result->has_imports = 1;
+
+        for (function_index = 0; function_index < 4096;
+             function_index++) {
+            size_t entry_size = pe->is_64 ? 8 : 4;
+            size_t entry_offset = thunk_offset +
+                                  function_index * entry_size;
+            uint64_t entry;
+            int ordinal_import;
+
+            if (entry_offset > sample->size ||
+                entry_size > sample->size - entry_offset) {
+                return -1;
+            }
+
+            entry = pe->is_64
+                        ? read_u64(sample->data + entry_offset)
+                        : read_u32(sample->data + entry_offset);
+            if (entry == 0) {
+                break;
+            }
+
+            result->total++;
+            ordinal_import = pe->is_64
+                                 ? (entry & 0x8000000000000000ULL) != 0
+                                 : (entry & 0x80000000ULL) != 0;
+
+            if (ordinal_import) {
+                result->ordinal_imports++;
+                printf("    %.*s!#%u\n", (int)dll_len, dll_name,
+                       (unsigned int)(entry & 0xffff));
+            } else {
+                uint32_t hint_name_rva =
+                    (uint32_t)(entry & 0x7fffffffULL);
+                size_t hint_offset;
+                const char *function_name;
+                size_t function_len;
+                int suspicious;
+
+                if (rva_to_offset(sample, pe, hint_name_rva,
+                                  &hint_offset) != 0 ||
+                    hint_offset + 2 > sample->size ||
+                    read_c_string(sample, hint_offset + 2,
+                                  &function_name, &function_len) != 0) {
+                    return -1;
+                }
+
+                suspicious = is_suspicious_import(function_name,
+                                                  function_len);
+                if (suspicious) {
+                    result->suspicious++;
+                }
+                if (function_len >= 11 &&
+                    memcmp(function_name, "LoadLibrary", 11) == 0) {
+                    saw_load_library = 1;
+                }
+                if (function_len == 14 &&
+                    memcmp(function_name, "GetProcAddress", 14) == 0) {
+                    saw_get_proc_address = 1;
+                }
+
+                printf("    %.*s!%.*s%s\n", (int)dll_len, dll_name,
+                       (int)function_len, function_name,
+                       suspicious ? " [!]" : "");
+            }
+        }
+
+        if (function_index == 4096) {
+            return -1;
+        }
+    }
+
+    if (descriptor_index == 256) {
+        return -1;
+    }
+
+    result->dynamic_resolution =
+        saw_load_library && saw_get_proc_address;
     return 0;
 }
