@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MALVC_VERSION "0.1.0"
+#define MALVC_VERSION "0.2.0-dev"
 
 typedef enum {
     FILE_TYPE_UNKNOWN = 0,
@@ -33,5 +33,24 @@ typedef struct {
 } strings_result_t;
 
 void strings_scan(const sample_t *sample, strings_result_t *result);
+
+typedef struct {
+    int is_64;
+    int little_endian;
+    uint16_t type;
+    uint16_t machine;
+    uint64_t entry;
+    uint64_t phoff;
+    uint64_t shoff;
+    uint16_t phentsize;
+    uint16_t phnum;
+    uint16_t shentsize;
+    uint16_t shnum;
+    uint16_t shstrndx;
+} elf_info_t;
+
+int elf_parse(const sample_t *sample, elf_info_t *info);
+const char *elf_type_name(uint16_t type);
+const char *elf_machine_name(uint16_t machine);
 
 #endif

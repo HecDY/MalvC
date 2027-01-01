@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +14,7 @@ int main(int argc, char **argv)
 {
     sample_t sample;
     strings_result_t strings;
+    elf_info_t elf;
 
     printf("[*] MalvC v%s\n", MALVC_VERSION);
 
@@ -40,6 +42,24 @@ int main(int argc, char **argv)
     printf("[+] Entropia: %.2f\n", sample.entropy);
     if (sample.entropy > 7.2) {
         printf("[!] Entropia alta: possível packer ou dado comprimido\n");
+    }
+
+
+    if (sample.type == FILE_TYPE_ELF) {
+        printf("[*] Lendo cabeçalho ELF\n");
+        if (elf_parse(&sample, &elf) != 0) {
+            printf("[X] Cabeçalho ELF inválido ou truncado\n");
+        } else {
+            printf("[+] Classe: ELF%d, %s\n", elf.is_64 ? 64 : 32,
+                   elf.little_endian ? "little endian" : "big endian");
+            printf("[+] Tipo ELF: %s\n", elf_type_name(elf.type));
+            printf("[+] Máquina: %s\n", elf_machine_name(elf.machine));
+            printf("[+] Entry point: 0x%" PRIx64 "\n", elf.entry);
+            printf("[+] Program headers: %u em offset %" PRIu64 "\n",
+                   elf.phnum, elf.phoff);
+            printf("[+] Section headers: %u em offset %" PRIu64 "\n",
+                   elf.shnum, elf.shoff);
+        }
     }
 
     printf("[*] Procurando strings suspeitas\n");
