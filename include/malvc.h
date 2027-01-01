@@ -27,4 +27,11 @@ const char *file_type_name(file_type_t type);
 
 double entropy_shannon(const uint8_t *data, size_t size);
 
+typedef struct {
+    size_t total;
+    size_t suspicious;
+} strings_result_t;
+
+void strings_scan(const sample_t *sample, strings_result_t *result);
+
 #endif

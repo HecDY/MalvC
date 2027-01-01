@@ -12,6 +12,7 @@ static void usage(FILE *out, const char *prog)
 int main(int argc, char **argv)
 {
     sample_t sample;
+    strings_result_t strings;
 
     printf("[*] MalvC v%s\n", MALVC_VERSION);
 
@@ -40,6 +41,10 @@ int main(int argc, char **argv)
     if (sample.entropy > 7.2) {
         printf("[!] Entropia alta: possível packer ou dado comprimido\n");
     }
+
+    printf("[*] Procurando strings suspeitas\n");
+    strings_scan(&sample, &strings);
+    printf("[+] Strings: %zu total, %zu suspeitas\n", strings.total, strings.suspicious);
 
     loader_free(&sample);
     return 0;
