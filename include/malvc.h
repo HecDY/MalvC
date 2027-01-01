@@ -77,12 +77,6 @@ typedef struct {
     const char *verdict;
 } heuristics_result_t;
 
-int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
-                        const elf_segments_result_t *segments,
-                        const elf_sections_result_t *sections,
-                        const strings_result_t *strings,
-                        heuristics_result_t *result);
-
 typedef struct {
     int is_64;
     uint16_t machine;
@@ -114,5 +108,13 @@ typedef struct {
 
 int pe_sections_scan(const sample_t *sample, const pe_info_t *pe,
                      pe_sections_result_t *result);
+
+int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
+                        const elf_segments_result_t *segments,
+                        const elf_sections_result_t *sections,
+                        const pe_info_t *pe,
+                        const pe_sections_result_t *pe_sections,
+                        const strings_result_t *strings,
+                        heuristics_result_t *result);
 
 #endif

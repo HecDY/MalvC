@@ -25,6 +25,8 @@ static const char *verdict_name(int score)
 int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_segments_result_t *segments,
                         const elf_sections_result_t *sections,
+                        const pe_info_t *pe,
+                        const pe_sections_result_t *pe_sections,
                         const strings_result_t *strings,
                         heuristics_result_t *result)
 {
@@ -106,6 +108,44 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                          "%zu seção(ões) suspeita(s)",
                          sections->suspicious);
                 add_score(&score, points, reason);
+            }
+        }
+    }
+
+    if (sample->type == FILE_TYPE_PE) {
+        if (pe == NULL) {
+            add_score(&score, 20, "cabeçalho PE inválido");
+        } else if (pe_sections == NULL) {
+            add_score(&score, 15, "tabela de seções PE inválida");
+        } else {
+            if (pe_sections->known_packer_sections > 0) {
+                snprintf(reason, sizeof(reason),
+                       "%zu seção(ões) com nome de packer conhecido",
+                       pe_sections->known_packer_sections);
+                add_score(&score, 30, reason);
+            }
+            if (pe_sections->suspicious > 0) {
+                int points = (int)pe_sections->suspicious * 10;
+
+                if (points > 20) {
+                    points = 20;
+                }
+                snprintf(reason, sizeof(reason),
+                       "%zu seção(ões) PE suspeita(s)",
+                       pe_sections->suspicious);
+                add_score(&score, points, reason);
+            }
+            if (pe_sections->has_rwx) {
+                add_score(&score, 10, "seção PE RWX");
+            }
+            if (pe_sections->entry_in_writable) {
+                add_score(&score, 20,
+                       "entry point em seção gravável");
+            }
+            if (pe->entry_rva != 0 &&
+                !pe_sections->entry_in_executable) {
+                add_score(&score, 15,
+                       "entry point fora de seção executável");
             }
         }
     }

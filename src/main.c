@@ -144,6 +144,8 @@ int main(int argc, char **argv)
                         elf_ok ? &elf : NULL,
                         segments_ok ? &segments : NULL,
                         sections_ok ? &sections : NULL,
+                        pe_ok ? &pe : NULL,
+                        pe_sections_ok ? &pe_sections : NULL,
                         &strings, &heuristics);
 
     loader_free(&sample);
