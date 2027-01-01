@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MALVC_VERSION "0.2.0"
+#define MALVC_VERSION "0.3.0-dev"
 
 typedef enum {
     FILE_TYPE_UNKNOWN = 0,
@@ -82,5 +82,25 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_sections_result_t *sections,
                         const strings_result_t *strings,
                         heuristics_result_t *result);
+
+typedef struct {
+    int is_64;
+    uint16_t machine;
+    uint16_t num_sections;
+    uint32_t timestamp;
+    uint16_t characteristics;
+    uint32_t entry_rva;
+    uint64_t image_base;
+    uint16_t subsystem;
+    uint16_t dll_characteristics;
+    uint32_t size_of_image;
+    uint32_t size_of_headers;
+    uint32_t num_data_directories;
+    size_t section_table_offset;
+} pe_info_t;
+
+int pe_parse(const sample_t *sample, pe_info_t *info);
+const char *pe_machine_name(uint16_t machine);
+const char *pe_subsystem_name(uint16_t subsystem);
 
 #endif

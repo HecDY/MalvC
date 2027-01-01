@@ -3,7 +3,7 @@ CFLAGS = -Wall -Wextra -Wpedantic -std=c11 -O2 -Iinclude
 LDLIBS = -lm
 
 TARGET = malvc
-SRC = src/main.c src/loader.c src/entropy.c src/strings.c src/elf.c src/heuristics.c
+SRC = src/main.c src/loader.c src/entropy.c src/strings.c src/elf.c src/pe.c src/heuristics.c
 
 all: $(TARGET)
 

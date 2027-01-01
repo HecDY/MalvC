@@ -49,6 +49,8 @@ int main(int argc, char **argv)
     int elf_ok = 0;
     int segments_ok = 0;
     int sections_ok = 0;
+    pe_info_t pe;
+    int pe_ok = 0;
     heuristics_result_t heuristics;
 
     if (sample.type == FILE_TYPE_ELF) {
@@ -88,6 +90,28 @@ int main(int argc, char **argv)
                 printf("[+] Seções analisadas: %zu, suspeitas: %zu\n",
                        sections.total, sections.suspicious);
             }
+        }
+    }
+
+    if (sample.type == FILE_TYPE_PE) {
+        printf("[*] Lendo cabeçalho PE\n");
+        if (pe_parse(&sample, &pe) != 0) {
+            printf("[X] Cabeçalho PE inválido ou truncado\n");
+        } else {
+            pe_ok = 1;
+            printf("[+] Classe: %s\n", pe.is_64 ? "PE32+" : "PE32");
+            printf("[+] Máquina: %s\n", pe_machine_name(pe.machine));
+            printf("[+] Seções: %u\n", pe.num_sections);
+            printf("[+] Timestamp: 0x%08x\n", pe.timestamp);
+            printf("[+] Entry point RVA: 0x%x\n", pe.entry_rva);
+            printf("[+] Image base: 0x%" PRIx64 "\n", pe.image_base);
+            printf("[+] Subsistema: %s (%u)\n",
+                   pe_subsystem_name(pe.subsystem), pe.subsystem);
+            printf("[+] Tamanho da imagem: %u bytes\n", pe.size_of_image);
+            printf("[+] Diretórios de dados: %u\n",
+                   pe.num_data_directories);
+            printf("[+] Tabela de seções em offset %zu\n",
+                   pe.section_table_offset);
         }
     }
 
