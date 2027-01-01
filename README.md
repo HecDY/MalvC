@@ -1,14 +1,5 @@
 <div align="center">
 
-<pre>
-███╗   ███╗ █████╗ ██╗     ██╗   ██╗ ██████╗
-████╗ ████║██╔══██╗██║     ██║   ██║██╔════╝
-██╔████╔██║███████║██║     ██║   ██║██║
-██║╚██╔╝██║██╔══██║██║     ╚██╗ ██╔╝██║
-██║ ╚═╝ ██║██║  ██║███████╗ ╚████╔╝ ╚██████╗
-╚═╝     ╚═╝╚═╝  ╚═╝╚══════╝  ╚═══╝   ╚═════╝
-</pre>
-
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=18&duration=2600&pause=900&color=FF003C&center=true&vCenter=true&width=720&lines=detector+estatico+de+packers;ELF+%2B+PE+%2B+imports;sinal+por+sinal%2C+score+explicado)](https://git.io/typing-svg)
 
 ![versão](https://img.shields.io/badge/versão-0.4.0--dev-FF003C?style=flat-square)
