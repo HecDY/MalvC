@@ -132,6 +132,7 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_sections_result_t *sections,
                         const pe_info_t *pe,
                         const pe_sections_result_t *pe_sections,
+                        const pe_imports_result_t *pe_imports,
                         const strings_result_t *strings,
                         heuristics_result_t *result);
 

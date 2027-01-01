@@ -27,6 +27,7 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_sections_result_t *sections,
                         const pe_info_t *pe,
                         const pe_sections_result_t *pe_sections,
+                        const pe_imports_result_t *pe_imports,
                         const strings_result_t *strings,
                         heuristics_result_t *result)
 {
@@ -146,6 +147,36 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                 !pe_sections->entry_in_executable) {
                 add_score(&score, 15,
                        "entry point fora de seção executável");
+            }
+        }
+
+        if (pe != NULL) {
+            if (pe_imports == NULL) {
+                add_score(&score, 15, "tabela de imports PE inválida");
+            } else {
+                if (!pe_imports->has_imports) {
+                    add_score(&score, 10, "nenhum import PE");
+                }
+                if (pe_imports->suspicious > 0) {
+                    int points = (int)pe_imports->suspicious * 5;
+
+                    if (points > 15) {
+                        points = 15;
+                    }
+                    snprintf(reason, sizeof(reason),
+                           "%zu import(s) suspeito(s)",
+                           pe_imports->suspicious);
+                    add_score(&score, points, reason);
+                }
+                if (pe_imports->dynamic_resolution) {
+                    add_score(&score, 10, "resolução dinâmica de API");
+                }
+                if (pe_imports->ordinal_imports > 0) {
+                    snprintf(reason, sizeof(reason),
+                           "%zu import(s) por ordinal",
+                           pe_imports->ordinal_imports);
+                    add_score(&score, 5, reason);
+                }
             }
         }
     }

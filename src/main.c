@@ -166,6 +166,7 @@ int main(int argc, char **argv)
                         sections_ok ? &sections : NULL,
                         pe_ok ? &pe : NULL,
                         pe_sections_ok ? &pe_sections : NULL,
+                        pe_imports_ok ? &pe_imports : NULL,
                         &strings, &heuristics);
 
     loader_free(&sample);
