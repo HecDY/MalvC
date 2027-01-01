@@ -55,6 +55,8 @@ int main(int argc, char **argv)
     int pe_sections_ok = 0;
     pe_imports_result_t pe_imports;
     int pe_imports_ok = 0;
+    pe_tls_result_t pe_tls;
+    int pe_tls_ok = 0;
     heuristics_result_t heuristics;
 
     if (sample.type == FILE_TYPE_ELF) {
@@ -153,6 +155,22 @@ int main(int argc, char **argv)
                            "(LoadLibrary + GetProcAddress)\n");
                 }
             }
+
+            if (pe_tls_scan(&sample, &pe, &pe_tls) != 0) {
+                printf("[!] Diretório TLS PE inválido\n");
+            } else {
+                pe_tls_ok = 1;
+                if (!pe_tls.has_tls) {
+                    printf("[+] Sem diretório TLS\n");
+                } else if (!pe_tls.has_callbacks) {
+                    printf("[+] TLS presente, sem callbacks\n");
+                } else {
+                    printf("[!] TLS com %zu callback(s), "
+                           "%zu inválido(s)\n",
+                           pe_tls.callbacks,
+                           pe_tls.invalid_callbacks);
+                }
+            }
         }
     }
 
@@ -167,6 +185,7 @@ int main(int argc, char **argv)
                         pe_ok ? &pe : NULL,
                         pe_sections_ok ? &pe_sections : NULL,
                         pe_imports_ok ? &pe_imports : NULL,
+                        pe_tls_ok ? &pe_tls : NULL,
                         &strings, &heuristics);
 
     loader_free(&sample);

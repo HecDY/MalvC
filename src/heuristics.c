@@ -28,6 +28,7 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const pe_info_t *pe,
                         const pe_sections_result_t *pe_sections,
                         const pe_imports_result_t *pe_imports,
+                        const pe_tls_result_t *pe_tls,
                         const strings_result_t *strings,
                         heuristics_result_t *result)
 {
@@ -176,6 +177,23 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                            "%zu import(s) por ordinal",
                            pe_imports->ordinal_imports);
                     add_score(&score, 5, reason);
+                }
+            }
+
+            if (pe_tls == NULL) {
+                add_score(&score, 15, "diretório TLS PE inválido");
+            } else {
+                if (pe_tls->has_callbacks) {
+                    snprintf(reason, sizeof(reason),
+                             "%zu callback(s) TLS antes do entry point",
+                             pe_tls->callbacks);
+                    add_score(&score, 15, reason);
+                }
+                if (pe_tls->invalid_callbacks > 0) {
+                    snprintf(reason, sizeof(reason),
+                             "%zu callback(s) TLS fora da imagem",
+                             pe_tls->invalid_callbacks);
+                    add_score(&score, 10, reason);
                 }
             }
         }

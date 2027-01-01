@@ -127,12 +127,26 @@ typedef struct {
 int pe_imports_scan(const sample_t *sample, const pe_info_t *pe,
                     pe_imports_result_t *result);
 
+typedef struct {
+    size_t callbacks;
+    size_t invalid_callbacks;
+    int has_tls;
+    int has_callbacks;
+    uint32_t directory_rva;
+    uint32_t directory_size;
+    uint64_t callbacks_va;
+} pe_tls_result_t;
+
+int pe_tls_scan(const sample_t *sample, const pe_info_t *pe,
+                pe_tls_result_t *result);
+
 int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_segments_result_t *segments,
                         const elf_sections_result_t *sections,
                         const pe_info_t *pe,
                         const pe_sections_result_t *pe_sections,
                         const pe_imports_result_t *pe_imports,
+                        const pe_tls_result_t *pe_tls,
                         const strings_result_t *strings,
                         heuristics_result_t *result);
 

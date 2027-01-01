@@ -581,3 +581,111 @@ int pe_imports_scan(const sample_t *sample, const pe_info_t *pe,
         saw_load_library && saw_get_proc_address;
     return 0;
 }
+
+int pe_tls_scan(const sample_t *sample, const pe_info_t *pe,
+                pe_tls_result_t *result)
+{
+    uint32_t tls_rva;
+    uint32_t tls_size;
+    size_t tls_offset;
+    size_t struct_size;
+    size_t callbacks_field_offset;
+    uint64_t callbacks_va;
+    uint64_t callbacks_rva;
+    size_t callbacks_offset;
+    size_t i;
+
+    if (sample == NULL || pe == NULL || result == NULL ||
+        sample->data == NULL) {
+        return -1;
+    }
+
+    memset(result, 0, sizeof(*result));
+
+    if (pe->num_data_directories <= 9) {
+        return 0;
+    }
+
+    tls_rva = pe->data_directories[9].rva;
+    tls_size = pe->data_directories[9].size;
+    if (tls_rva == 0 && tls_size == 0) {
+        return 0;
+    }
+
+    result->has_tls = 1;
+    result->directory_rva = tls_rva;
+    result->directory_size = tls_size;
+
+    struct_size = pe->is_64 ? 40 : 24;
+    if (tls_rva == 0 || tls_size < struct_size ||
+        rva_to_offset(sample, pe, tls_rva, &tls_offset) != 0 ||
+        tls_offset > sample->size ||
+        struct_size > sample->size - tls_offset) {
+        return -1;
+    }
+
+    callbacks_field_offset = pe->is_64 ? 24 : 12;
+    callbacks_va = pe->is_64
+                       ? read_u64(sample->data + tls_offset +
+                                  callbacks_field_offset)
+                       : read_u32(sample->data + tls_offset +
+                                  callbacks_field_offset);
+    result->callbacks_va = callbacks_va;
+
+    printf("[*] TLS PE\n");
+    printf("    diretório RVA 0x%x, tamanho %u\n", tls_rva, tls_size);
+
+    if (callbacks_va == 0) {
+        printf("    sem array de callbacks\n");
+        return 0;
+    }
+
+    if (callbacks_va < pe->image_base) {
+        return -1;
+    }
+    callbacks_rva = callbacks_va - pe->image_base;
+    if (callbacks_rva > 0xffffffffULL ||
+        rva_to_offset(sample, pe, (uint32_t)callbacks_rva,
+                      &callbacks_offset) != 0) {
+        return -1;
+    }
+
+    printf("    callbacks em VA 0x%llx, RVA 0x%llx\n",
+           (unsigned long long)callbacks_va,
+           (unsigned long long)callbacks_rva);
+
+    for (i = 0; i < 64; i++) {
+        size_t entry_size = pe->is_64 ? 8 : 4;
+        size_t entry_offset = callbacks_offset + i * entry_size;
+        uint64_t callback_va;
+
+        if (entry_offset > sample->size ||
+            entry_size > sample->size - entry_offset) {
+            return -1;
+        }
+
+        callback_va = pe->is_64
+                          ? read_u64(sample->data + entry_offset)
+                          : read_u32(sample->data + entry_offset);
+        if (callback_va == 0) {
+            return 0;
+        }
+
+        result->callbacks++;
+        result->has_callbacks = 1;
+
+        if (callback_va < pe->image_base ||
+            callback_va - pe->image_base > 0xffffffffULL ||
+            (pe->size_of_image != 0 &&
+             callback_va - pe->image_base >= pe->size_of_image)) {
+            result->invalid_callbacks++;
+            printf("    callback %zu: VA 0x%llx [!] fora da imagem\n",
+                   i, (unsigned long long)callback_va);
+        } else {
+            printf("    callback %zu: RVA 0x%llx\n", i,
+                   (unsigned long long)(callback_va - pe->image_base));
+        }
+    }
+
+    return -1;
+}
