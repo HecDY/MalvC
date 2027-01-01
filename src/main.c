@@ -46,12 +46,17 @@ int main(int argc, char **argv)
         printf("[!] Entropia alta: possível packer ou dado comprimido\n");
     }
 
+    int elf_ok = 0;
+    int segments_ok = 0;
+    int sections_ok = 0;
+    heuristics_result_t heuristics;
 
     if (sample.type == FILE_TYPE_ELF) {
         printf("[*] Lendo cabeçalho ELF\n");
         if (elf_parse(&sample, &elf) != 0) {
             printf("[X] Cabeçalho ELF inválido ou truncado\n");
         } else {
+            elf_ok = 1;
             printf("[+] Classe: ELF%d, %s\n", elf.is_64 ? 64 : 32,
                    elf.little_endian ? "little endian" : "big endian");
             printf("[+] Tipo ELF: %s\n", elf_type_name(elf.type));
@@ -65,6 +70,7 @@ int main(int argc, char **argv)
             if (elf_segments_scan(&sample, &elf, &segments) != 0) {
                 printf("[!] Tabela de program headers inválida ou ausente\n");
             } else {
+                segments_ok = 1;
                 printf("[+] Segmentos analisados: %zu, suspeitos: %zu\n",
                        segments.total, segments.suspicious);
                 if (segments.entry_in_writable) {
@@ -78,6 +84,7 @@ int main(int argc, char **argv)
             if (elf_sections_scan(&sample, &elf, &sections) != 0) {
                 printf("[!] Tabela de seções inválida ou ausente\n");
             } else {
+                sections_ok = 1;
                 printf("[+] Seções analisadas: %zu, suspeitas: %zu\n",
                        sections.total, sections.suspicious);
             }
@@ -87,6 +94,12 @@ int main(int argc, char **argv)
     printf("[*] Procurando strings suspeitas\n");
     strings_scan(&sample, &strings);
     printf("[+] Strings: %zu total, %zu suspeitas\n", strings.total, strings.suspicious);
+
+    heuristics_evaluate(&sample,
+                        elf_ok ? &elf : NULL,
+                        segments_ok ? &segments : NULL,
+                        sections_ok ? &sections : NULL,
+                        &strings, &heuristics);
 
     loader_free(&sample);
     return 0;
