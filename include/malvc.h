@@ -61,4 +61,15 @@ typedef struct {
 int elf_sections_scan(const sample_t *sample, const elf_info_t *elf,
                       elf_sections_result_t *result);
 
+typedef struct {
+    size_t total;
+    size_t suspicious;
+    int has_rwx;
+    int entry_in_writable;
+    int entry_in_executable;
+} elf_segments_result_t;
+
+int elf_segments_scan(const sample_t *sample, const elf_info_t *elf,
+                      elf_segments_result_t *result);
+
 #endif

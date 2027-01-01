@@ -16,6 +16,7 @@ int main(int argc, char **argv)
     strings_result_t strings;
     elf_info_t elf;
     elf_sections_result_t sections;
+    elf_segments_result_t segments;
 
     printf("[*] MalvC v%s\n", MALVC_VERSION);
 
@@ -60,6 +61,19 @@ int main(int argc, char **argv)
                    elf.phnum, elf.phoff);
             printf("[+] Section headers: %u em offset %" PRIu64 "\n",
                    elf.shnum, elf.shoff);
+
+            if (elf_segments_scan(&sample, &elf, &segments) != 0) {
+                printf("[!] Tabela de program headers inválida ou ausente\n");
+            } else {
+                printf("[+] Segmentos analisados: %zu, suspeitos: %zu\n",
+                       segments.total, segments.suspicious);
+                if (segments.entry_in_writable) {
+                    printf("[!] Entry point em segmento gravável\n");
+                }
+                if (!segments.entry_in_executable) {
+                    printf("[!] Entry point fora de segmento executável\n");
+                }
+            }
 
             if (elf_sections_scan(&sample, &elf, &sections) != 0) {
                 printf("[!] Tabela de seções inválida ou ausente\n");

@@ -377,3 +377,184 @@ int elf_sections_scan(const sample_t *sample, const elf_info_t *elf,
 
     return 0;
 }
+
+typedef struct {
+    uint32_t type;
+    uint32_t flags;
+    uint64_t offset;
+    uint64_t vaddr;
+    uint64_t filesz;
+    uint64_t memsz;
+} segment_t;
+
+static const char *segment_type_name(uint32_t type)
+{
+    switch (type) {
+    case 0:
+        return "NULL";
+    case 1:
+        return "LOAD";
+    case 2:
+        return "DYNAMIC";
+    case 3:
+        return "INTERP";
+    case 4:
+        return "NOTE";
+    case 6:
+        return "PHDR";
+    case 7:
+        return "TLS";
+    case 0x6474e550:
+        return "GNU_EH_FRAME";
+    case 0x6474e551:
+        return "GNU_STACK";
+    case 0x6474e552:
+        return "GNU_RELRO";
+    case 0x6474e553:
+        return "GNU_PROPERTY";
+    default:
+        return "OUTRO";
+    }
+}
+
+static void parse_segment(const sample_t *sample, const elf_info_t *elf,
+                          size_t index, segment_t *out)
+{
+    const uint8_t *p = sample->data + elf->phoff +
+                       index * elf->phentsize;
+    int little = elf->little_endian;
+
+    out->type = read_u32(p, little);
+
+    if (elf->is_64) {
+        out->flags = read_u32(p + 4, little);
+        out->offset = read_u64(p + 8, little);
+        out->vaddr = read_u64(p + 16, little);
+        out->filesz = read_u64(p + 32, little);
+        out->memsz = read_u64(p + 40, little);
+    } else {
+        out->offset = read_u32(p + 4, little);
+        out->vaddr = read_u32(p + 8, little);
+        out->filesz = read_u32(p + 16, little);
+        out->memsz = read_u32(p + 20, little);
+        out->flags = read_u32(p + 24, little);
+    }
+}
+
+int elf_segments_scan(const sample_t *sample, const elf_info_t *elf,
+                      elf_segments_result_t *result)
+{
+    size_t expected_phentsize;
+    size_t i;
+
+    if (sample == NULL || elf == NULL || result == NULL ||
+        sample->data == NULL) {
+        return -1;
+    }
+
+    memset(result, 0, sizeof(*result));
+
+    expected_phentsize = elf->is_64 ? 56 : 32;
+
+    if (elf->phnum == 0 || elf->phoff == 0 ||
+        elf->phentsize < expected_phentsize) {
+        return -1;
+    }
+
+    if (elf->phoff > sample->size ||
+        elf->phnum > (sample->size - elf->phoff) / elf->phentsize) {
+        return -1;
+    }
+
+    printf("[*] Segmentos ELF\n");
+    printf("    %-12s %-4s %-10s %-10s %-8s %-8s %s\n",
+           "tipo", "perm", "offset", "vaddr", "filesz", "memsz",
+           "entropia");
+
+    for (i = 0; i < elf->phnum; i++) {
+        segment_t segment;
+        char perm[4];
+        char entropy_buf[16];
+        double entropy = 0.0;
+        int has_data = 0;
+        int invalid_data = 0;
+        int rwx;
+        int high_entropy = 0;
+        int unpack_space = 0;
+        int suspicious;
+
+        parse_segment(sample, elf, i, &segment);
+
+        if (segment.type == 0) {
+            continue;
+        }
+
+        perm[0] = (segment.flags & 0x4) ? 'r' : '-';
+        perm[1] = (segment.flags & 0x2) ? 'w' : '-';
+        perm[2] = (segment.flags & 0x1) ? 'x' : '-';
+        perm[3] = '\0';
+
+        if (segment.filesz > 0) {
+            if (segment.offset > sample->size ||
+                segment.filesz > sample->size - segment.offset) {
+                invalid_data = 1;
+            } else {
+                has_data = 1;
+                entropy = entropy_shannon(sample->data + segment.offset,
+                                          (size_t)segment.filesz);
+            }
+        }
+
+        if (has_data) {
+            snprintf(entropy_buf, sizeof(entropy_buf), "%.2f", entropy);
+        } else {
+            snprintf(entropy_buf, sizeof(entropy_buf), "n/a");
+        }
+
+        rwx = (segment.flags & 0x4) && (segment.flags & 0x2) &&
+              (segment.flags & 0x1);
+        high_entropy = segment.type == 1 && has_data &&
+                       segment.filesz >= 1024 && entropy > 7.2;
+        unpack_space = segment.type == 1 &&
+                       segment.memsz > segment.filesz &&
+                       segment.memsz - segment.filesz >= 8192 &&
+                       segment.filesz <= segment.memsz / 2;
+        suspicious = invalid_data || rwx || high_entropy || unpack_space;
+
+        if (segment.type == 1 && elf->entry >= segment.vaddr &&
+            elf->entry - segment.vaddr < segment.memsz) {
+            if (segment.flags & 0x1) {
+                result->entry_in_executable = 1;
+            }
+            if (segment.flags & 0x2) {
+                result->entry_in_writable = 1;
+            }
+        }
+
+        result->total++;
+        if (rwx) {
+            result->has_rwx = 1;
+        }
+        if (suspicious) {
+            result->suspicious++;
+        }
+
+        printf("    %-12s %-4s 0x%-8llx 0x%-8llx %-8llu %-8llu %s%s\n",
+               segment_type_name(segment.type), perm,
+               (unsigned long long)segment.offset,
+               (unsigned long long)segment.vaddr,
+               (unsigned long long)segment.filesz,
+               (unsigned long long)segment.memsz,
+               entropy_buf, suspicious ? " [!]" : "");
+
+        if (suspicious) {
+            printf("        [!]%s%s%s%s\n",
+                   invalid_data ? " dados fora do arquivo" : "",
+                   rwx ? " RWX" : "",
+                   high_entropy ? " entropia alta" : "",
+                   unpack_space ? " memsz muito maior que filesz" : "");
+        }
+    }
+
+    return 0;
+}
