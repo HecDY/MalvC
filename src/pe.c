@@ -689,3 +689,147 @@ int pe_tls_scan(const sample_t *sample, const pe_info_t *pe,
 
     return -1;
 }
+
+static const char *overlay_magic_name(const uint8_t *data, size_t size)
+{
+    if (size >= 2 && data[0] == 'M' && data[1] == 'Z') {
+        return "PE/DOS (MZ)";
+    }
+    if (size >= 4 && data[0] == 0x7f && memcmp(data + 1, "ELF", 3) == 0) {
+        return "ELF";
+    }
+    if (size >= 4 && data[0] == 'P' && data[1] == 'K' &&
+        ((data[2] == 0x03 && data[3] == 0x04) ||
+         (data[2] == 0x05 && data[3] == 0x06) ||
+         (data[2] == 0x07 && data[3] == 0x08))) {
+        return "ZIP";
+    }
+    if (size >= 4 && memcmp(data, "Rar!", 4) == 0) {
+        return "RAR";
+    }
+    if (size >= 6 && data[0] == '7' && data[1] == 'z' &&
+        data[2] == 0xbc && data[3] == 0xaf &&
+        data[4] == 0x27 && data[5] == 0x1c) {
+        return "7z";
+    }
+    if (size >= 2 && data[0] == 0x1f && data[1] == 0x8b) {
+        return "gzip";
+    }
+    if (size >= 6 && data[0] == 0xfd && memcmp(data + 1, "7zXZ", 4) == 0 &&
+        data[5] == 0x00) {
+        return "xz";
+    }
+    return NULL;
+}
+
+int pe_overlay_scan(const sample_t *sample, const pe_info_t *pe,
+                    pe_overlay_result_t *result)
+{
+    size_t i;
+    size_t expected_end;
+    size_t overlay_offset;
+    size_t overlay_end;
+
+    if (sample == NULL || pe == NULL || result == NULL ||
+        sample->data == NULL) {
+        return -1;
+    }
+
+    memset(result, 0, sizeof(*result));
+
+    if (pe->num_sections == 0 || pe->num_sections > 96 ||
+        pe->section_table_offset > sample->size ||
+        pe->num_sections >
+            (sample->size - pe->section_table_offset) / 40) {
+        return -1;
+    }
+
+    expected_end = pe->section_table_offset + pe->num_sections * 40;
+
+    for (i = 0; i < pe->num_sections; i++) {
+        pe_section_t section;
+        size_t section_end;
+
+        parse_section(sample, pe, i, &section);
+        if (section.raw_size == 0) {
+            continue;
+        }
+        if (section.raw_offset > sample->size ||
+            section.raw_size > sample->size - section.raw_offset) {
+            return -1;
+        }
+
+        section_end = section.raw_offset + section.raw_size;
+        if (section_end > expected_end) {
+            expected_end = section_end;
+        }
+    }
+
+    overlay_offset = expected_end;
+    overlay_end = sample->size;
+
+    if (pe->num_data_directories > 4) {
+        size_t cert_offset = pe->data_directories[4].rva;
+        size_t cert_size = pe->data_directories[4].size;
+
+        if (cert_offset != 0 || cert_size != 0) {
+            result->has_certificate = 1;
+            result->certificate_offset = cert_offset;
+            result->certificate_size = cert_size;
+
+            if (cert_offset < expected_end ||
+                cert_offset > sample->size ||
+                cert_size > sample->size - cert_offset) {
+                result->invalid_certificate = 1;
+            } else if (cert_offset > expected_end) {
+                overlay_end = cert_offset;
+                result->trailing_size =
+                    sample->size - (cert_offset + cert_size);
+            } else {
+                overlay_offset = cert_offset + cert_size;
+            }
+        }
+    }
+
+    result->offset = overlay_offset;
+    if (overlay_end > overlay_offset) {
+        result->has_overlay = 1;
+        result->size = overlay_end - overlay_offset;
+        result->entropy = entropy_shannon(sample->data + overlay_offset,
+                                          result->size);
+        result->ratio = sample->size != 0
+                            ? (double)result->size * 100.0 /
+                                  (double)sample->size
+                            : 0.0;
+        result->embedded_name =
+            overlay_magic_name(sample->data + overlay_offset,
+                               result->size);
+    }
+
+    if (result->has_overlay || result->has_certificate) {
+        printf("[*] Overlay PE\n");
+        printf("    fim das seções em offset %zu\n", expected_end);
+        if (result->has_certificate) {
+            printf("    certificado em offset %zu, tamanho %zu%s\n",
+                   result->certificate_offset,
+                   result->certificate_size,
+                   result->invalid_certificate ? " [!] inválido" : "");
+        }
+        if (result->has_overlay) {
+            printf("    overlay em offset %zu, tamanho %zu bytes "
+                   "(%.1f%% do arquivo), entropia %.2f\n",
+                   result->offset, result->size, result->ratio,
+                   result->entropy);
+            if (result->embedded_name != NULL) {
+                printf("    [!] magic embutida no overlay: %s\n",
+                       result->embedded_name);
+            }
+        }
+        if (result->trailing_size > 0) {
+            printf("    [!] %zu byte(s) depois do certificado\n",
+                   result->trailing_size);
+        }
+    }
+
+    return 0;
+}

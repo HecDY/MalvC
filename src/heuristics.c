@@ -29,6 +29,7 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const pe_sections_result_t *pe_sections,
                         const pe_imports_result_t *pe_imports,
                         const pe_tls_result_t *pe_tls,
+                        const pe_overlay_result_t *pe_overlay,
                         const strings_result_t *strings,
                         heuristics_result_t *result)
 {
@@ -193,6 +194,48 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                     snprintf(reason, sizeof(reason),
                              "%zu callback(s) TLS fora da imagem",
                              pe_tls->invalid_callbacks);
+                    add_score(&score, 10, reason);
+                }
+            }
+
+            if (pe_overlay == NULL) {
+                add_score(&score, 15,
+                          "overlay PE inválido ou seção truncada");
+            } else {
+                if (pe_overlay->has_overlay) {
+                    snprintf(reason, sizeof(reason),
+                             "overlay de %zu bytes (%.1f%% do arquivo)",
+                             pe_overlay->size, pe_overlay->ratio);
+                    add_score(&score, 10, reason);
+
+                    if (pe_overlay->ratio >= 50.0) {
+                        add_score(&score, 15,
+                                  "overlay maior que o próprio PE");
+                    } else if (pe_overlay->ratio >= 25.0) {
+                        add_score(&score, 10,
+                                  "overlay grande em relação ao PE");
+                    }
+                    if (pe_overlay->entropy > 7.2) {
+                        snprintf(reason, sizeof(reason),
+                                 "entropia alta no overlay (%.2f)",
+                                 pe_overlay->entropy);
+                        add_score(&score, 10, reason);
+                    }
+                    if (pe_overlay->embedded_name != NULL) {
+                        snprintf(reason, sizeof(reason),
+                                 "magic %s embutida no overlay",
+                                 pe_overlay->embedded_name);
+                        add_score(&score, 15, reason);
+                    }
+                }
+                if (pe_overlay->invalid_certificate) {
+                    add_score(&score, 10,
+                              "tabela de certificado PE inválida");
+                }
+                if (pe_overlay->trailing_size > 0) {
+                    snprintf(reason, sizeof(reason),
+                             "%zu byte(s) depois do certificado",
+                             pe_overlay->trailing_size);
                     add_score(&score, 10, reason);
                 }
             }

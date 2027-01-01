@@ -57,6 +57,8 @@ int main(int argc, char **argv)
     int pe_imports_ok = 0;
     pe_tls_result_t pe_tls;
     int pe_tls_ok = 0;
+    pe_overlay_result_t pe_overlay;
+    int pe_overlay_ok = 0;
     heuristics_result_t heuristics;
 
     if (sample.type == FILE_TYPE_ELF) {
@@ -171,6 +173,23 @@ int main(int argc, char **argv)
                            pe_tls.invalid_callbacks);
                 }
             }
+
+            if (pe_overlay_scan(&sample, &pe, &pe_overlay) != 0) {
+                printf("[!] Overlay PE inválido ou seção truncada\n");
+            } else {
+                pe_overlay_ok = 1;
+                if (!pe_overlay.has_overlay &&
+                    !pe_overlay.has_certificate) {
+                    printf("[+] Sem overlay\n");
+                } else if (!pe_overlay.has_overlay) {
+                    printf("[+] Sem overlay, certificado presente\n");
+                } else {
+                    printf("[!] Overlay de %zu bytes (%.1f%% do "
+                           "arquivo), entropia %.2f\n",
+                           pe_overlay.size, pe_overlay.ratio,
+                           pe_overlay.entropy);
+                }
+            }
         }
     }
 
@@ -186,6 +205,7 @@ int main(int argc, char **argv)
                         pe_sections_ok ? &pe_sections : NULL,
                         pe_imports_ok ? &pe_imports : NULL,
                         pe_tls_ok ? &pe_tls : NULL,
+                        pe_overlay_ok ? &pe_overlay : NULL,
                         &strings, &heuristics);
 
     loader_free(&sample);

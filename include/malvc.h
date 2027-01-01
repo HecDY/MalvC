@@ -140,6 +140,23 @@ typedef struct {
 int pe_tls_scan(const sample_t *sample, const pe_info_t *pe,
                 pe_tls_result_t *result);
 
+typedef struct {
+    size_t offset;
+    size_t size;
+    size_t trailing_size;
+    size_t certificate_offset;
+    size_t certificate_size;
+    double entropy;
+    double ratio;
+    int has_overlay;
+    int has_certificate;
+    int invalid_certificate;
+    const char *embedded_name;
+} pe_overlay_result_t;
+
+int pe_overlay_scan(const sample_t *sample, const pe_info_t *pe,
+                    pe_overlay_result_t *result);
+
 int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const elf_segments_result_t *segments,
                         const elf_sections_result_t *sections,
@@ -147,6 +164,7 @@ int heuristics_evaluate(const sample_t *sample, const elf_info_t *elf,
                         const pe_sections_result_t *pe_sections,
                         const pe_imports_result_t *pe_imports,
                         const pe_tls_result_t *pe_tls,
+                        const pe_overlay_result_t *pe_overlay,
                         const strings_result_t *strings,
                         heuristics_result_t *result);
 
