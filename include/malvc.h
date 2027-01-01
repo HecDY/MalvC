@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MALVC_VERSION "0.3.0"
+#define MALVC_VERSION "0.4.0-dev"
 
 typedef enum {
     FILE_TYPE_UNKNOWN = 0,
